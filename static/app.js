@@ -215,7 +215,7 @@
   var MY = {
     en: {
       title: "Tell it in your own words",
-      hint: "Tap Record and tell the story in your own words. Tap Stop when you are done, listen to it, then tap Ready for Dad.",
+      hint: "Tap Record and tell the story in your own words, in 150 words or fewer (about one minute). Tap Stop when you are done, listen to it, then tap Ready for Dad.",
       record: "🎤 Record",
       stop: "⏹ Stop",
       again: "Record again",
@@ -228,7 +228,7 @@
     },
     fr: {
       title: "Raconte-la avec tes mots",
-      hint: "Appuie sur Enregistrer et raconte l'histoire avec tes propres mots. Appuie sur Arrêter quand tu as fini, écoute-la, puis appuie sur Prêt pour papa.",
+      hint: "Appuie sur Enregistrer et raconte l'histoire avec tes propres mots, en 150 mots ou moins (environ une minute). Appuie sur Arrêter quand tu as fini, écoute-la, puis appuie sur Prêt pour papa.",
       record: "🎤 Enregistrer",
       stop: "⏹ Arrêter",
       again: "Recommencer",
@@ -241,7 +241,7 @@
     }
   };
 
-  var MAX_RECORD_MS = 180000;
+  var MAX_RECORD_MS = 120000;
   var WAV_RATE = 16000;
 
   function pickAudioType() {
@@ -315,6 +315,7 @@
       "You are a kind, encouraging teacher for an 11-year-old.",
       "The audio is my child retelling a news story in their own words. They may speak English or French.",
       "Listen to the audio and compare it with the story below. Use the story only to check accuracy; do not add facts that are not in it.",
+      "The target length for the summary is 150 words or fewer.",
       "",
       "STORY: " + (s.original_title || s.headline || ""),
       "Source: " + (s.source || "") + " " + (s.link || ""),
@@ -324,8 +325,8 @@
     lines.push(
       "",
       "Reply in plain text with no markdown, in exactly three parts, separated by a line that contains only ===",
-      "Part 1 starts with WHAT YOU SAID: an exact transcript of the audio, including false starts and filler words such as um.",
-      "Part 2 starts with FEEDBACK: written to my child in the language they spoke, short enough to read aloud in under a minute. Cover accuracy (what was right, what was wrong or missing), vocabulary (one or two better words to try), sentence structure (complete sentences, variety) and speaking (pace, pauses, clarity, confidence). Give two things done well, two things to improve, and one of their sentences said a better way.",
+      "Part 1 starts with WHAT YOU SAID: an exact transcript of the audio, including false starts and filler words such as um. End Part 1 with the word count of the summary, not counting filler words.",
+      "Part 2 starts with FEEDBACK: written to my child in the language they spoke, short enough to read aloud in under a minute. Cover accuracy (what was right, what was wrong or missing), length (whether it kept to 150 words, and what to cut or add), vocabulary (one or two better words to try), sentence structure (complete sentences, variety) and speaking (pace, pauses, clarity, confidence). Give two things done well, two things to improve, and one of their sentences said a better way.",
       "Part 3 starts with NOTE FOR PARENT: in English, two or three sentences on strengths and what to practise next. Mention any words you were not sure you heard correctly.",
       "If the audio is silent or is not a retelling of the story, say so in Part 1 and keep Parts 2 and 3 short."
     );
