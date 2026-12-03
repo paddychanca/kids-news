@@ -207,6 +207,231 @@
     return box;
   }
 
+  // ---- "Tell it in your own words": record, then hand the iPad to Dad ----
+  // The page never contacts an AI. "Ready for Dad" copies a ready-made Gemini
+  // request (instructions + story + recording) to the clipboard; Dad's
+  // Shortcut sends it after his PIN.
+
+  var MY = {
+    en: {
+      title: "Tell it in your own words",
+      hint: "Tap Record and tell the story in your own words. Tap Stop when you are done, listen to it, then tap Ready for Dad.",
+      record: "🎤 Record",
+      stop: "⏹ Stop",
+      again: "Record again",
+      preparing: "Getting it ready…",
+      ready: "Ready for Dad",
+      copied: "Done! Give the iPad to Dad.",
+      copyfail: "That did not work. Tap Ready for Dad again.",
+      convfail: "Something went wrong with the recording. Please record it again.",
+      nomic: "The microphone is not available. Check that this page is allowed to use it."
+    },
+    fr: {
+      title: "Raconte-la avec tes mots",
+      hint: "Appuie sur Enregistrer et raconte l'histoire avec tes propres mots. Appuie sur Arrêter quand tu as fini, écoute-la, puis appuie sur Prêt pour papa.",
+      record: "🎤 Enregistrer",
+      stop: "⏹ Arrêter",
+      again: "Recommencer",
+      preparing: "Préparation…",
+      ready: "Prêt pour papa",
+      copied: "C'est fait ! Donne l'iPad à papa.",
+      copyfail: "Ça n'a pas marché. Appuie encore sur Prêt pour papa.",
+      convfail: "Il y a eu un problème avec l'enregistrement. Recommence, s'il te plaît.",
+      nomic: "Le micro n'est pas disponible. Vérifie que la page a le droit de l'utiliser."
+    }
+  };
+
+  var MAX_RECORD_MS = 180000;
+  var WAV_RATE = 16000;
+
+  function pickAudioType() {
+    var types = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"];
+    if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return "";
+    for (var i = 0; i < types.length; i++) {
+      if (MediaRecorder.isTypeSupported(types[i])) return types[i];
+    }
+    return "";
+  }
+
+  function bytesToBase64(bytes) {
+    var parts = [];
+    for (var i = 0; i < bytes.length; i += 0x8000) {
+      parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)));
+    }
+    return btoa(parts.join(""));
+  }
+
+  // Convert any recording the browser made into 16 kHz mono WAV, a format
+  // Gemini accepts on every device (Safari records MP4, Chrome records WebM).
+  function blobToWavBase64(blob) {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    var OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!AC || !OAC) return Promise.reject(new Error("no audio context"));
+    return blob.arrayBuffer().then(function (buf) {
+      var ctx = new AC();
+      return new Promise(function (resolve, reject) {
+        ctx.decodeAudioData(buf, resolve, reject);
+      }).then(function (decoded) {
+        if (ctx.close) ctx.close();
+        var length = Math.max(1, Math.ceil(decoded.duration * WAV_RATE));
+        var off = new OAC(1, length, WAV_RATE);
+        var src = off.createBufferSource();
+        src.buffer = decoded;
+        src.connect(off.destination);
+        src.start(0);
+        return off.startRendering();
+      });
+    }).then(function (rendered) {
+      var samples = rendered.getChannelData(0);
+      var n = samples.length;
+      var bytes = new Uint8Array(44 + n * 2);
+      var view = new DataView(bytes.buffer);
+      function str(offset, s) {
+        for (var i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+      }
+      str(0, "RIFF");
+      view.setUint32(4, 36 + n * 2, true);
+      str(8, "WAVE");
+      str(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, WAV_RATE, true);
+      view.setUint32(28, WAV_RATE * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      str(36, "data");
+      view.setUint32(40, n * 2, true);
+      for (var i = 0; i < n; i++) {
+        var v = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+      }
+      return bytesToBase64(bytes);
+    });
+  }
+
+  function reviewPrompt(s) {
+    var lines = [
+      "You are a kind, encouraging teacher for an 11-year-old.",
+      "The audio is my child retelling a news story in their own words. They may speak English or French.",
+      "Listen to the audio and compare it with the story below. Use the story only to check accuracy; do not add facts that are not in it.",
+      "",
+      "STORY: " + (s.original_title || s.headline || ""),
+      "Source: " + (s.source || "") + " " + (s.link || ""),
+      "Kid-friendly version: " + (s.summary || "")
+    ];
+    if (s.fr && s.fr.summary) lines.push("French version: " + s.fr.summary);
+    lines.push(
+      "",
+      "Reply in plain text with no markdown, in exactly three parts, separated by a line that contains only ===",
+      "Part 1 starts with WHAT YOU SAID: an exact transcript of the audio, including false starts and filler words such as um.",
+      "Part 2 starts with FEEDBACK: written to my child in the language they spoke, short enough to read aloud in under a minute. Cover accuracy (what was right, what was wrong or missing), vocabulary (one or two better words to try), sentence structure (complete sentences, variety) and speaking (pace, pauses, clarity, confidence). Give two things done well, two things to improve, and one of their sentences said a better way.",
+      "Part 3 starts with NOTE FOR PARENT: in English, two or three sentences on strengths and what to practise next. Mention any words you were not sure you heard correctly.",
+      "If the audio is silent or is not a retelling of the story, say so in Part 1 and keep Parts 2 and 3 short."
+    );
+    return lines.join("\n");
+  }
+
+  function buildRequest(s, wavBase64) {
+    return JSON.stringify({
+      contents: [{
+        parts: [
+          { text: reviewPrompt(s) },
+          { inline_data: { mime_type: "audio/wav", data: wavBase64 } }
+        ]
+      }]
+    });
+  }
+
+  function buildMySummary(s) {
+    var m = MY[lang];
+    var box = el("div", "mysum");
+    box.appendChild(el("p", "q", m.title));
+    box.appendChild(el("p", "mysum-hint", m.hint));
+
+    var buttons = el("div", "buttons");
+    var recBtn = el("button", "btn", m.record);
+    var readyBtn = el("button", "btn", m.ready);
+    recBtn.type = "button";
+    readyBtn.type = "button";
+    readyBtn.hidden = true;
+    var player = document.createElement("audio");
+    player.controls = true;
+    player.hidden = true;
+    var status = el("p", "feedback");
+
+    var recorder = null;
+    var chunks = [];
+    var timer = null;
+    var request = null;
+
+    function stopRecording() {
+      if (recorder && recorder.state !== "inactive") recorder.stop();
+    }
+
+    recBtn.addEventListener("click", function () {
+      if (recorder && recorder.state === "recording") { stopRecording(); return; }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+        status.textContent = m.nomic;
+        return;
+      }
+      stopSpeaking();
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+        var type = pickAudioType();
+        recorder = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream);
+        chunks = [];
+        request = null;
+        recorder.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+        recorder.onstop = function () {
+          clearTimeout(timer);
+          stream.getTracks().forEach(function (tr) { tr.stop(); });
+          var blob = new Blob(chunks, { type: recorder.mimeType || type || "audio/mp4" });
+          player.src = URL.createObjectURL(blob);
+          player.hidden = false;
+          recBtn.classList.remove("on");
+          recBtn.textContent = m.again;
+          status.textContent = m.preparing;
+          blobToWavBase64(blob).then(function (b64) {
+            request = buildRequest(s, b64);
+            readyBtn.hidden = false;
+            status.textContent = "";
+          }).catch(function () {
+            status.textContent = m.convfail;
+          });
+        };
+        recorder.start();
+        recBtn.classList.add("on");
+        recBtn.textContent = m.stop;
+        readyBtn.hidden = true;
+        player.hidden = true;
+        status.textContent = "";
+        timer = setTimeout(stopRecording, MAX_RECORD_MS);
+      }).catch(function () {
+        status.textContent = m.nomic;
+      });
+    });
+
+    readyBtn.addEventListener("click", function () {
+      if (!request) return;
+      if (!navigator.clipboard || !navigator.clipboard.writeText) {
+        status.textContent = m.copyfail;
+        return;
+      }
+      navigator.clipboard.writeText(request).then(function () {
+        status.textContent = m.copied;
+      }).catch(function () {
+        status.textContent = m.copyfail;
+      });
+    });
+
+    buttons.appendChild(recBtn);
+    buttons.appendChild(readyBtn);
+    box.appendChild(buttons);
+    box.appendChild(player);
+    box.appendChild(status);
+    return box;
+  }
+
   function buildCard(s) {
     var c = content(s);
     var card = el("article", "card");
@@ -261,6 +486,8 @@
 
     var quiz = buildQuiz(c.quiz);
     if (quiz) card.appendChild(quiz);
+
+    card.appendChild(buildMySummary(s));
 
     return card;
   }
