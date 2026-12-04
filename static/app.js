@@ -213,7 +213,7 @@
   // checks the PIN, calls Gemini with the key it keeps, and returns the text.
 
   // Web app address of the Apps Script (not secret: the PIN and key live there).
-  var REVIEW_URL = "https://script.google.com/macros/s/AKfycbw2Kk0yPzkPFGxJTvevfdes1a_WivfqNfISwOuRzNZWh4RvnW4rVgXiSAM5mpt4SY0Y/exec";
+  var REVIEW_URL = window.REVIEW_URL || "";
 
   var MY = {
     en: {
@@ -233,6 +233,7 @@
       said: "What you said",
       feedback: "Feedback",
       parent: "Note for Dad",
+      ratings: "Ratings (grade 5)",
       readfb: "🔊 Read the feedback",
       convfail: "Something went wrong with the recording. Please record it again.",
       nomic: "The microphone is not available. Check that this page is allowed to use it."
@@ -254,6 +255,7 @@
       said: "Ce que tu as dit",
       feedback: "Commentaires",
       parent: "Note pour papa",
+      ratings: "Notes (5e ann\u00e9e)",
       readfb: "🔊 Lire les commentaires",
       convfail: "Il y a eu un problème avec l'enregistrement. Recommence, s'il te plaît.",
       nomic: "Le micro n'est pas disponible. Vérifie que la page a le droit de l'utiliser."
@@ -344,11 +346,18 @@
       "",
       "Reply in plain text with no markdown.",
       "The first line must be exactly LANGUAGE: en or LANGUAGE: fr, for the language my child spoke.",
-      "Then write exactly three parts, separated by a line that contains only ===",
+      "Then write exactly four parts, separated by a line that contains only ===",
       "Part 1 starts with WHAT YOU SAID: an exact transcript of the audio, including false starts and filler words such as um.",
       "Part 2 starts with FEEDBACK: written to my child in the language they spoke, short enough to read aloud in about a minute. First say whether they gave a summary or an opinion. Vocabulary: praise one or two good words they used, then suggest three more precise or interesting words they could use, each with a short example sentence about this story. Speaking: pace, pauses, filler words, clarity and confidence. Sentences: complete sentences, variety, and linking words such as because, however and for example. Content: for a summary, what was right and what was missing; for an opinion, whether they gave reasons and examples, and any facts they got wrong. End with one fun challenge for next time.",
       "Part 3 starts with NOTE FOR PARENT: in English, two or three sentences on strengths and what to practise next. Mention any words you were not sure you heard correctly.",
-      "If the audio is silent or is not about the story, say so in Part 1 and keep Parts 2 and 3 short."
+      "Part 4 starts with RATINGS: in English, rate the speaking against what is typical for a grade 5 student (age 10 to 11), on this scale: 4 = above grade 5 expectations, 3 = meets them, 2 = approaching them, 1 = well below them. Write exactly these lines, each with a one-sentence reason:",
+      "Oral expression: N/4 - clear, fluent speech in complete, well-organized sentences",
+      "Vocabulary: N/4 - precise and varied word choice",
+      "Sentence structure: N/4 - complete, varied sentences joined with linking words",
+      "Comprehension: N/4 - shows the story was understood (accurate facts for a summary; reasons tied to the facts for an opinion)",
+      "Spelling and punctuation: not rated (spoken, not written)",
+      "Overall: N/4",
+      "If the audio is silent or is not about the story, say so in Part 1, keep Parts 2 and 3 short, and write not rated in Part 4."
     );
     return lines.join("\n");
   }
@@ -380,11 +389,12 @@
       return {
         said: strip(parts[0], "WHAT YOU SAID"),
         feedback: strip(parts[1], "FEEDBACK"),
-        parent: strip(parts.slice(2).join("\n\n"), "NOTE FOR PARENT"),
+        parent: strip(parts[2], "NOTE FOR PARENT"),
+        ratings: strip(parts.slice(3).join("\n\n"), "RATINGS"),
         code: code
       };
     }
-    return { said: "", feedback: text.trim(), parent: "", code: code };
+    return { said: "", feedback: text.trim(), parent: "", ratings: "", code: code };
   }
 
   function buildMySummary(s) {
@@ -450,6 +460,7 @@
         result.appendChild(read);
       }
       section(m.parent, r.parent);
+      section(m.ratings, r.ratings);
       result.hidden = false;
     }
 
@@ -505,7 +516,17 @@
       fetch(REVIEW_URL, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ pin: pinBox.value, request: request })
+        body: JSON.stringify({
+          pin: pinBox.value,
+          request: request,
+          meta: {
+            section: currentTab || "",
+            headline: s.headline || "",
+            original_title: s.original_title || "",
+            source: s.source || "",
+            link: s.link || ""
+          }
+        })
       }).then(function (resp) {
         return resp.json();
       }).then(function (data) {

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Kids News - Past feedback</title>
+  <style>{{ css|safe }}</style>
+</head>
+<body>
+  <header>
+    <h1>Past feedback</h1>
+    <p class="date"><a href="index.html">Back to today's news</a></p>
+  </header>
+
+  <main>
+    <div class="card">
+      <p class="mysum-hint">Enter Dad's PIN to see saved feedback, newest first.</p>
+      <div class="send-row">
+        <input id="pin" class="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="Dad's PIN" aria-label="Dad's PIN">
+        <button id="show" class="btn" type="button">Show past feedback</button>
+      </div>
+      <p id="status" class="feedback"></p>
+    </div>
+    <div id="list"></div>
+  </main>
+
+  <script>var REVIEW_URL = {{ review_url|tojson }};</script>
+  <script>{{ js|safe }}</script>
+</body>
+</html>

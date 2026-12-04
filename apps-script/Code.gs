@@ -1,15 +1,20 @@
 // Kids News feedback service (Google Apps Script web app).
 //
-// The kids' page posts {pin, request}. This script checks the PIN, sends the
-// request to Gemini with the API key it keeps, and returns {text} or {error}.
+// The kids' page posts one of:
+//   {pin, request, meta}  send a recording to Gemini, save the feedback text,
+//                         and return {text}
+//   {pin, action: "history"}  return {items} of saved feedback, newest first
 // The PIN and the key live in Project Settings > Script properties:
 //   REVIEW_PIN      the parent's PIN
 //   GEMINI_API_KEY  the Gemini API key
-// Nothing is stored: the recording is passed to Gemini and then discarded.
+// Feedback text (no audio) is saved to a Google Sheet called
+// "Kids News feedback" in the owner's Drive. Run setup() once to create it.
 
 var MODEL = "gemini-3.1-flash-lite";
 var MAX_WRONG_PINS = 10;      // per hour, then the service locks
 var LOCK_SECONDS = 3600;
+var HISTORY_LIMIT = 200;
+var HEADERS = ["Date", "Category", "Headline", "Original title", "Source", "Link", "Feedback"];
 
 function doPost(e) {
   try {
@@ -23,6 +28,10 @@ function doPost(e) {
     if (!pin || String(data.pin) !== pin) {
       cache.put("wrong_pins", String(wrong + 1), LOCK_SECONDS);
       return reply({ error: "pin" });
+    }
+
+    if (data.action === "history") {
+      return reply({ items: readHistory() });
     }
 
     var res = UrlFetchApp.fetch(
@@ -41,10 +50,82 @@ function doPost(e) {
     }
     var parts = body.candidates[0].content.parts;
     var text = parts.map(function (p) { return p.text || ""; }).join("");
-    return reply({ text: text });
+
+    var saved = true;
+    try {
+      saveEntry(data.meta || {}, text);
+    } catch (err) {
+      saved = false;
+      console.error("Could not save feedback: " + err);
+    }
+    return reply({ text: text, saved: saved });
   } catch (err) {
     return reply({ error: "server", detail: String(err) });
   }
+}
+
+// Run once from the editor (select setup, click Run) to create the Sheet and
+// grant the script permission to use it. The log shows the Sheet's address.
+function setup() {
+  var sheet = getSheet();
+  console.log("Feedback is saved here: " + sheet.getParent().getUrl());
+}
+
+function getSheet() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty("SHEET_ID");
+  if (id) {
+    try {
+      return SpreadsheetApp.openById(id).getSheets()[0];
+    } catch (err) {
+      console.warn("Saved Sheet not found, creating a new one: " + err);
+    }
+  }
+  var ss = SpreadsheetApp.create("Kids News feedback");
+  var sheet = ss.getSheets()[0];
+  sheet.appendRow(HEADERS);
+  sheet.setFrozenRows(1);
+  props.setProperty("SHEET_ID", ss.getId());
+  return sheet;
+}
+
+// Stops a value that starts with = + - or @ being read as a formula.
+function cell(v) {
+  var s = String(v == null ? "" : v);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+
+function saveEntry(meta, text) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    getSheet().appendRow([
+      new Date(),
+      cell(meta.section), cell(meta.headline), cell(meta.original_title),
+      cell(meta.source), cell(meta.link), cell(text)
+    ]);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function readHistory() {
+  var sheet = getSheet();
+  var last = sheet.getLastRow();
+  if (last < 2) return [];
+  var n = Math.min(HISTORY_LIMIT, last - 1);
+  var rows = sheet.getRange(last - n + 1, 1, n, HEADERS.length).getValues();
+  return rows.reverse().map(function (r) {
+    return {
+      date: r[0] instanceof Date ? r[0].toISOString() : String(r[0]),
+      section: String(r[1]),
+      headline: String(r[2]),
+      original_title: String(r[3]),
+      source: String(r[4]),
+      link: String(r[5]),
+      text: String(r[6])
+    };
+  });
 }
 
 function reply(obj) {

@@ -19,10 +19,12 @@
   <main id="stories"></main>
 
   <footer>
+    <p><a class="btn" href="review.html">Past feedback</a></p>
     <p id="footer-note">These stories are rewritten by AI for young readers. Tap "Read the original story" to see what the news organization published.</p>
   </footer>
 
   <script id="edition-data" type="application/json">{{ sections|tojson }}</script>
+  <script>var REVIEW_URL = {{ review_url|tojson }};</script>
   <script>{{ js|safe }}</script>
 </body>
 </html>
