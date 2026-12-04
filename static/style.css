@@ -151,3 +151,13 @@ footer { max-width: 760px; margin: 0 auto; padding: 8px 20px 40px; text-align: c
   color: var(--accent);
   cursor: pointer;
 }
+.mysum { border-top: 2px dashed var(--line); padding-top: 14px; margin-top: 14px; }
+.mysum .q { margin: 0 0 6px; font-weight: 600; }
+.mysum-hint { margin: 0 0 10px; font-size: 0.9rem; color: var(--muted); }
+.mysum audio { width: 100%; margin: 6px 0; }
+.send-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0; }
+.pin { font: inherit; font-size: 1rem; width: 9em; min-height: 48px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 12px; }
+.review { margin-top: 10px; padding: 12px 14px; background: var(--good-soft); border-radius: 12px; }
+.review-title { margin: 8px 0 2px; font-weight: 600; font-size: 0.95rem; }
+.review-body { margin: 0 0 10px; font-size: 0.95rem; white-space: pre-wrap; }
+[hidden] { display: none !important; }

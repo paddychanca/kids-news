@@ -2,7 +2,7 @@ name: Daily kids news
 
 on:
   schedule:
-    - cron: "43 7 * * *"
+    - cron: "43 13 * * *"
   workflow_dispatch:
 
 permissions:
