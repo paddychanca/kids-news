@@ -213,7 +213,7 @@
   // checks the PIN, calls Gemini with the key it keeps, and returns the text.
 
   // Web app address of the Apps Script (not secret: the PIN and key live there).
-  var REVIEW_URL = "";
+  var REVIEW_URL = "https://script.google.com/macros/s/AKfycbw2Kk0yPzkPFGxJTvevfdes1a_WivfqNfISwOuRzNZWh4RvnW4rVgXiSAM5mpt4SY0Y/exec";
 
   var MY = {
     en: {
