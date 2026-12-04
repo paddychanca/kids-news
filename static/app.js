@@ -217,8 +217,8 @@
 
   var MY = {
     en: {
-      title: "Tell it in your own words",
-      hint: "Tap Record and tell the story in your own words. Tap Stop when you are done and listen to it. Then ask Dad to send it.",
+      title: "Talk about it",
+      hint: "Tap Record. Tell the story in your own words, or say what you think about it and why. Try to use some interesting words! Tap Stop when you are done and listen to it. Then ask Dad to send it.",
       record: "🎤 Record",
       stop: "⏹ Stop",
       again: "Record again",
@@ -238,8 +238,8 @@
       nomic: "The microphone is not available. Check that this page is allowed to use it."
     },
     fr: {
-      title: "Raconte-la avec tes mots",
-      hint: "Appuie sur Enregistrer et raconte l'histoire avec tes propres mots. Appuie sur Arrêter quand tu as fini et écoute-la. Ensuite, demande à papa de l'envoyer.",
+      title: "Parles-en",
+      hint: "Appuie sur Enregistrer. Raconte l'histoire avec tes propres mots, ou dis ce que tu en penses et pourquoi. Essaie d'utiliser des mots intéressants ! Appuie sur Arrêter quand tu as fini et écoute-toi. Ensuite, demande à papa de l'envoyer.",
       record: "🎤 Enregistrer",
       stop: "⏹ Arrêter",
       again: "Recommencer",
@@ -331,9 +331,9 @@
 
   function reviewPrompt(s) {
     var lines = [
-      "You are a kind, encouraging teacher for an 11-year-old.",
-      "The audio is my child retelling a news story in their own words. They may speak English or French.",
-      "Listen to the audio and compare it with the story below. Use the story only to check accuracy; do not add facts that are not in it.",
+      "You are a kind, encouraging speaking coach for an 11-year-old.",
+      "The audio is my child talking about a news story. They may retell it in their own words, or share their own opinion or view about it. They may speak English or French.",
+      "The goal is to practise speaking and to use rich, precise vocabulary. Use the story below only to check facts; do not add facts that are not in it.",
       "",
       "STORY: " + (s.original_title || s.headline || ""),
       "Source: " + (s.source || "") + " " + (s.link || ""),
@@ -342,11 +342,13 @@
     if (s.fr && s.fr.summary) lines.push("French version: " + s.fr.summary);
     lines.push(
       "",
-      "Reply in plain text with no markdown, in exactly three parts, separated by a line that contains only ===",
+      "Reply in plain text with no markdown.",
+      "The first line must be exactly LANGUAGE: en or LANGUAGE: fr, for the language my child spoke.",
+      "Then write exactly three parts, separated by a line that contains only ===",
       "Part 1 starts with WHAT YOU SAID: an exact transcript of the audio, including false starts and filler words such as um.",
-      "Part 2 starts with FEEDBACK: written to my child in the language they spoke, short enough to read aloud in under a minute. Cover accuracy (what was right, what was wrong or missing), vocabulary (one or two better words to try), sentence structure (complete sentences, variety) and speaking (pace, pauses, clarity, confidence). Give two things done well, two things to improve, and one of their sentences said a better way.",
+      "Part 2 starts with FEEDBACK: written to my child in the language they spoke, short enough to read aloud in about a minute. First say whether they gave a summary or an opinion. Vocabulary: praise one or two good words they used, then suggest three more precise or interesting words they could use, each with a short example sentence about this story. Speaking: pace, pauses, filler words, clarity and confidence. Sentences: complete sentences, variety, and linking words such as because, however and for example. Content: for a summary, what was right and what was missing; for an opinion, whether they gave reasons and examples, and any facts they got wrong. End with one fun challenge for next time.",
       "Part 3 starts with NOTE FOR PARENT: in English, two or three sentences on strengths and what to practise next. Mention any words you were not sure you heard correctly.",
-      "If the audio is silent or is not a retelling of the story, say so in Part 1 and keep Parts 2 and 3 short."
+      "If the audio is silent or is not about the story, say so in Part 1 and keep Parts 2 and 3 short."
     );
     return lines.join("\n");
   }
@@ -364,6 +366,12 @@
 
   // Split Gemini's reply into its three parts (separated by lines of ===).
   function splitReply(text) {
+    var code = "";
+    var m = text.match(/^\s*LANGUAGE\s*:\s*(en|fr)\b[^\n]*\n?/i);
+    if (m) {
+      code = m[1].toLowerCase();
+      text = text.slice(m[0].length);
+    }
     var parts = text.split(/^\s*===\s*$/m).map(function (p) { return p.trim(); });
     function strip(p, label) {
       return p.replace(new RegExp("^" + label + "\\s*:?\\s*", "i"), "").trim();
@@ -372,10 +380,11 @@
       return {
         said: strip(parts[0], "WHAT YOU SAID"),
         feedback: strip(parts[1], "FEEDBACK"),
-        parent: strip(parts.slice(2).join("\n\n"), "NOTE FOR PARENT")
+        parent: strip(parts.slice(2).join("\n\n"), "NOTE FOR PARENT"),
+        code: code
       };
     }
-    return { said: "", feedback: text.trim(), parent: "" };
+    return { said: "", feedback: text.trim(), parent: "", code: code };
   }
 
   function buildMySummary(s) {
@@ -436,7 +445,7 @@
       section(m.said, r.said);
       section(m.feedback, r.feedback);
       if (r.feedback) {
-        var read = makeReadButton(function () { return { text: r.feedback, code: lang }; });
+        var read = makeReadButton(function () { return { text: r.feedback, code: r.code || lang }; });
         read.textContent = m.readfb;
         result.appendChild(read);
       }
