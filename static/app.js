@@ -207,35 +207,54 @@
     return box;
   }
 
-  // ---- "Tell it in your own words": record, then hand the iPad to Dad ----
-  // The page never contacts an AI. "Ready for Dad" copies a ready-made Gemini
-  // request (instructions + story + recording) to the clipboard; Dad's
-  // Shortcut sends it after his PIN.
+  // ---- "Tell it in your own words": record, then Dad sends it for feedback ----
+  // The page holds no API key. "Send for feedback" posts the recording and the
+  // parent's PIN to a Google Apps Script under the parent's account; the script
+  // checks the PIN, calls Gemini with the key it keeps, and returns the text.
+
+  // Web app address of the Apps Script (not secret: the PIN and key live there).
+  var REVIEW_URL = "";
 
   var MY = {
     en: {
       title: "Tell it in your own words",
-      hint: "Tap Record and tell the story in your own words. Tap Stop when you are done, listen to it, then tap Ready for Dad.",
+      hint: "Tap Record and tell the story in your own words. Tap Stop when you are done and listen to it. Then ask Dad to send it.",
       record: "🎤 Record",
       stop: "⏹ Stop",
       again: "Record again",
       preparing: "Getting it ready…",
-      ready: "Ready for Dad",
-      copied: "Done! Give the iPad to Dad.",
-      copyfail: "That did not work. Tap Ready for Dad again.",
+      pin: "Dad's PIN",
+      send: "Send for feedback",
+      sending: "Sending… this can take up to a minute.",
+      badpin: "That PIN is not right.",
+      locked: "Too many wrong PINs. Try again in an hour.",
+      failed: "Something went wrong. Please try again.",
+      notset: "Feedback is not set up yet.",
+      said: "What you said",
+      feedback: "Feedback",
+      parent: "Note for Dad",
+      readfb: "🔊 Read the feedback",
       convfail: "Something went wrong with the recording. Please record it again.",
       nomic: "The microphone is not available. Check that this page is allowed to use it."
     },
     fr: {
       title: "Raconte-la avec tes mots",
-      hint: "Appuie sur Enregistrer et raconte l'histoire avec tes propres mots. Appuie sur Arrêter quand tu as fini, écoute-la, puis appuie sur Prêt pour papa.",
+      hint: "Appuie sur Enregistrer et raconte l'histoire avec tes propres mots. Appuie sur Arrêter quand tu as fini et écoute-la. Ensuite, demande à papa de l'envoyer.",
       record: "🎤 Enregistrer",
       stop: "⏹ Arrêter",
       again: "Recommencer",
       preparing: "Préparation…",
-      ready: "Prêt pour papa",
-      copied: "C'est fait ! Donne l'iPad à papa.",
-      copyfail: "Ça n'a pas marché. Appuie encore sur Prêt pour papa.",
+      pin: "NIP de papa",
+      send: "Envoyer pour commentaires",
+      sending: "Envoi en cours… cela peut prendre jusqu'à une minute.",
+      badpin: "Ce NIP n'est pas bon.",
+      locked: "Trop d'essais. Réessaie dans une heure.",
+      failed: "Il y a eu un problème. Réessaie, s'il te plaît.",
+      notset: "Les commentaires ne sont pas encore configurés.",
+      said: "Ce que tu as dit",
+      feedback: "Commentaires",
+      parent: "Note pour papa",
+      readfb: "🔊 Lire les commentaires",
       convfail: "Il y a eu un problème avec l'enregistrement. Recommence, s'il te plaît.",
       nomic: "Le micro n'est pas disponible. Vérifie que la page a le droit de l'utiliser."
     }
@@ -333,14 +352,30 @@
   }
 
   function buildRequest(s, wavBase64) {
-    return JSON.stringify({
+    return {
       contents: [{
         parts: [
           { text: reviewPrompt(s) },
           { inline_data: { mime_type: "audio/wav", data: wavBase64 } }
         ]
       }]
-    });
+    };
+  }
+
+  // Split Gemini's reply into its three parts (separated by lines of ===).
+  function splitReply(text) {
+    var parts = text.split(/^\s*===\s*$/m).map(function (p) { return p.trim(); });
+    function strip(p, label) {
+      return p.replace(new RegExp("^" + label + "\\s*:?\\s*", "i"), "").trim();
+    }
+    if (parts.length >= 3) {
+      return {
+        said: strip(parts[0], "WHAT YOU SAID"),
+        feedback: strip(parts[1], "FEEDBACK"),
+        parent: strip(parts.slice(2).join("\n\n"), "NOTE FOR PARENT")
+      };
+    }
+    return { said: "", feedback: text.trim(), parent: "" };
   }
 
   function buildMySummary(s) {
@@ -351,14 +386,35 @@
 
     var buttons = el("div", "buttons");
     var recBtn = el("button", "btn", m.record);
-    var readyBtn = el("button", "btn", m.ready);
     recBtn.type = "button";
-    readyBtn.type = "button";
-    readyBtn.hidden = true;
+    buttons.appendChild(recBtn);
+    box.appendChild(buttons);
+
     var player = document.createElement("audio");
     player.controls = true;
     player.hidden = true;
+    box.appendChild(player);
+
+    var sendRow = el("div", "send-row");
+    sendRow.hidden = true;
+    var pinBox = document.createElement("input");
+    pinBox.type = "password";
+    pinBox.className = "pin";
+    pinBox.setAttribute("inputmode", "numeric");
+    pinBox.setAttribute("autocomplete", "off");
+    pinBox.setAttribute("aria-label", m.pin);
+    pinBox.placeholder = m.pin;
+    var sendBtn = el("button", "btn", m.send);
+    sendBtn.type = "button";
+    sendRow.appendChild(pinBox);
+    sendRow.appendChild(sendBtn);
+    box.appendChild(sendRow);
+
     var status = el("p", "feedback");
+    box.appendChild(status);
+    var result = el("div", "review");
+    result.hidden = true;
+    box.appendChild(result);
 
     var recorder = null;
     var chunks = [];
@@ -367,6 +423,25 @@
 
     function stopRecording() {
       if (recorder && recorder.state !== "inactive") recorder.stop();
+    }
+
+    function showResult(text) {
+      var r = splitReply(text);
+      result.textContent = "";
+      function section(title, body) {
+        if (!body) return;
+        result.appendChild(el("p", "review-title", title));
+        result.appendChild(el("p", "review-body", body));
+      }
+      section(m.said, r.said);
+      section(m.feedback, r.feedback);
+      if (r.feedback) {
+        var read = makeReadButton(function () { return { text: r.feedback, code: lang }; });
+        read.textContent = m.readfb;
+        result.appendChild(read);
+      }
+      section(m.parent, r.parent);
+      result.hidden = false;
     }
 
     recBtn.addEventListener("click", function () {
@@ -393,7 +468,7 @@
           status.textContent = m.preparing;
           blobToWavBase64(blob).then(function (b64) {
             request = buildRequest(s, b64);
-            readyBtn.hidden = false;
+            sendRow.hidden = false;
             status.textContent = "";
           }).catch(function () {
             status.textContent = m.convfail;
@@ -402,8 +477,9 @@
         recorder.start();
         recBtn.classList.add("on");
         recBtn.textContent = m.stop;
-        readyBtn.hidden = true;
+        sendRow.hidden = true;
         player.hidden = true;
+        result.hidden = true;
         status.textContent = "";
         timer = setTimeout(stopRecording, MAX_RECORD_MS);
       }).catch(function () {
@@ -411,24 +487,39 @@
       });
     });
 
-    readyBtn.addEventListener("click", function () {
+    sendBtn.addEventListener("click", function () {
       if (!request) return;
-      if (!navigator.clipboard || !navigator.clipboard.writeText) {
-        status.textContent = m.copyfail;
-        return;
-      }
-      navigator.clipboard.writeText(request).then(function () {
-        status.textContent = m.copied;
+      if (!REVIEW_URL) { status.textContent = m.notset; return; }
+      if (!pinBox.value) { pinBox.focus(); return; }
+      sendBtn.disabled = true;
+      status.textContent = m.sending;
+      fetch(REVIEW_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ pin: pinBox.value, request: request })
+      }).then(function (resp) {
+        return resp.json();
+      }).then(function (data) {
+        sendBtn.disabled = false;
+        if (data && data.text) {
+          pinBox.value = "";
+          sendRow.hidden = true;
+          status.textContent = "";
+          showResult(data.text);
+        } else if (data && data.error === "pin") {
+          pinBox.value = "";
+          status.textContent = m.badpin;
+        } else if (data && data.error === "locked") {
+          status.textContent = m.locked;
+        } else {
+          status.textContent = m.failed;
+        }
       }).catch(function () {
-        status.textContent = m.copyfail;
+        sendBtn.disabled = false;
+        status.textContent = m.failed;
       });
     });
 
-    buttons.appendChild(recBtn);
-    buttons.appendChild(readyBtn);
-    box.appendChild(buttons);
-    box.appendChild(player);
-    box.appendChild(status);
     return box;
   }
 
