@@ -1,21 +1,52 @@
 name: Daily kids news
 
+# Main trigger: the Google Apps Script's dailyRun() starts this workflow
+# (workflow_dispatch) every morning at about 7:43 AM Alberta time.
+# Backup: GitHub's own schedule at 12:43 PM Alberta (18:43 UTC). It skips
+# itself if an edition was already built successfully today.
 on:
   schedule:
-    - cron: "43 13 * * *"
+    - cron: "43 18 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.today.outputs.skip }}
+    steps:
+      - name: Skip the backup run if today's edition is already built
+        id: today
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          start=$(TZ=America/Edmonton date -d 'today 00:00' +%s)
+          since=$(date -u -d "@$start" +%Y-%m-%dT%H:%M:%SZ)
+          done=$(gh api "repos/${{ github.repository }}/actions/workflows/daily.yml/runs?status=success&created=%3E%3D${since}&per_page=1" --jq '.total_count')
+          echo "Successful runs since ${since}: ${done}"
+          if [ "${done}" -gt 0 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-and-deploy:
+    needs: check
+    if: needs.check.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:
