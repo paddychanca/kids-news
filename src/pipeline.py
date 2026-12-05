@@ -9,7 +9,7 @@ from extract import get_article_text
 from summarize import summarize_story
 
 KEEP_PER_SECTION = 3
-PAUSE_SECONDS = 4
+PAUSE_SECONDS = 6  # at most ~10 Gemini requests a minute (free limit is 15)
 
 
 def iso_time(t):
