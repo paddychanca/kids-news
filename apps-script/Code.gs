@@ -9,11 +9,21 @@
 //   GEMINI_API_KEY  the Gemini API key
 // Feedback text (no audio) is saved to a Google Sheet called
 // "Kids News feedback" in the owner's Drive. Run setup() once to create it.
+//
+// Alarm clock: dailyRun() starts the GitHub workflow that builds the day's
+// news page. Run installDailyTrigger() once to schedule it every morning at
+// about 7:43 AM Alberta time. It needs one more script property:
+//   GITHUB_TOKEN    a fine-grained GitHub token for paddychanca/kids-news
+//                   with "Actions: Read and write" permission only
 
 var MODEL = "gemini-3.1-flash-lite";
 var MAX_WRONG_PINS = 10;      // per hour, then the service locks
 var LOCK_SECONDS = 3600;
 var HISTORY_LIMIT = 200;
+var GITHUB_REPO = "paddychanca/kids-news";
+var GITHUB_WORKFLOW = "daily.yml";
+var DAILY_HOUR = 7;           // Alberta time; Google fires within about 15 minutes
+var DAILY_MINUTE = 43;
 var HEADERS = ["Date", "Category", "Headline", "Original title", "Source", "Link", "Feedback"];
 
 function doPost(e) {
@@ -126,6 +136,48 @@ function readHistory() {
       text: String(r[6])
     };
   });
+}
+
+// Starts today's news build on GitHub (the same as pressing Run workflow).
+// Throws on failure, so Google emails the script owner about it.
+function dailyRun() {
+  var token = PropertiesService.getScriptProperties().getProperty("GITHUB_TOKEN");
+  if (!token) throw new Error("GITHUB_TOKEN is missing from Script properties.");
+  var res = UrlFetchApp.fetch(
+    "https://api.github.com/repos/" + GITHUB_REPO + "/actions/workflows/" + GITHUB_WORKFLOW + "/dispatches",
+    {
+      method: "post",
+      contentType: "application/json",
+      headers: {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+      },
+      payload: JSON.stringify({ ref: "main" }),
+      muteHttpExceptions: true
+    }
+  );
+  var code = res.getResponseCode();
+  if (code !== 204) {
+    throw new Error("GitHub did not start the workflow (HTTP " + code + "): " + res.getContentText());
+  }
+  console.log("Started today's news build on GitHub.");
+}
+
+// Run once from the editor. Replaces any earlier dailyRun timer with one
+// that fires every day at about DAILY_HOUR:DAILY_MINUTE Alberta time.
+function installDailyTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === "dailyRun") ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger("dailyRun")
+    .timeBased()
+    .everyDays(1)
+    .atHour(DAILY_HOUR)
+    .nearMinute(DAILY_MINUTE)
+    .inTimezone("America/Edmonton")
+    .create();
+  console.log("Daily timer set for about " + DAILY_HOUR + ":" + DAILY_MINUTE + " Alberta time.");
 }
 
 function reply(obj) {
