@@ -48,7 +48,7 @@ def summarize_story(story, text):
             return json.loads(r.text)
         except Exception as err:
             print(f"  attempt {attempt} failed: {err}")
-            time.sleep(10 * attempt)
+            time.sleep(20 * attempt)  # 20, 40, 60 s, so a per-minute limit can reset
     return None
 
 
